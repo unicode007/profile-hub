@@ -17,6 +17,14 @@ import { format, addDays, isSameDay } from "date-fns";
 import { PrintModal } from "./PrintModal";
 import { RestaurantBillPrint } from "./RestaurantBillPrint";
 import {
+  calculateRestaurantTotals,
+  DEFAULT_RESTAURANT_GST_RATES,
+  snapshotRestaurantTax,
+  type RestaurantGstRates,
+  type RestaurantTaxableItem,
+} from "./restaurantTax";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
   UtensilsCrossed,
   Coffee,
   Wine,
@@ -57,6 +65,7 @@ import {
   Edit,
   Eye,
   GripVertical,
+  Settings2,
 } from "lucide-react";
 
 // Menu Categories
@@ -82,9 +91,7 @@ export interface MenuItem {
   allergens?: string[];
 }
 
-export interface OrderItem {
-  menuItem: MenuItem;
-  quantity: number;
+export interface OrderItem extends RestaurantTaxableItem {
   notes?: string;
   status: "pending" | "preparing" | "ready" | "served";
   kotTime?: Date;
@@ -304,9 +311,16 @@ const generateDemoReservations = (): TableReservation[] => {
 };
 
 // Demo Orders with more realistic data
-const generateDemoOrders = (menuItems: MenuItem[]): RestaurantOrder[] => {
+const generateDemoOrders = (menuItems: MenuItem[], rates: RestaurantGstRates): RestaurantOrder[] => {
+  const withTaxSnapshot = (
+    order: Omit<RestaurantOrder, "subtotal" | "tax" | "total">,
+  ): RestaurantOrder => {
+    const items = snapshotRestaurantTax(order.items, rates);
+    return { ...order, items, ...calculateRestaurantTotals(items, rates) };
+  };
+
   return [
-    {
+    withTaxSnapshot({
       id: "order-demo-1",
       tableNumber: 3,
       items: [
@@ -318,13 +332,10 @@ const generateDemoOrders = (menuItems: MenuItem[]): RestaurantOrder[] => {
       status: "active",
       createdAt: new Date(Date.now() - 45 * 60000),
       guestInfo: { roomNumber: "301", guestName: "Mr. Sharma", bookingId: "booking-1" },
-      subtotal: 1660,
-      tax: 299,
-      total: 1959,
       kotNumbers: [1001, 1002],
       serverName: "Rahul",
-    },
-    {
+    }),
+    withTaxSnapshot({
       id: "order-demo-2",
       tableNumber: 12,
       items: [
@@ -333,13 +344,37 @@ const generateDemoOrders = (menuItems: MenuItem[]): RestaurantOrder[] => {
       ],
       status: "active",
       createdAt: new Date(Date.now() - 25 * 60000),
-      subtotal: 720,
-      tax: 130,
-      total: 850,
       kotNumbers: [1003],
       serverName: "Priya",
-    },
+    }),
   ];
+};
+
+const GST_RATES_STORAGE_KEY = "restaurant-pos-gst-rates";
+
+const loadRestaurantGstRates = (): RestaurantGstRates => {
+  try {
+    const stored = window.localStorage.getItem(GST_RATES_STORAGE_KEY);
+    if (!stored) return DEFAULT_RESTAURANT_GST_RATES;
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== "object") return DEFAULT_RESTAURANT_GST_RATES;
+    const values = parsed as Partial<RestaurantGstRates>;
+    const readRate = (value: unknown, fallback: number) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : fallback;
+
+    return {
+      food: {
+        cgst: readRate(values.food?.cgst, DEFAULT_RESTAURANT_GST_RATES.food.cgst),
+        sgst: readRate(values.food?.sgst, DEFAULT_RESTAURANT_GST_RATES.food.sgst),
+      },
+      beverage: {
+        cgst: readRate(values.beverage?.cgst, DEFAULT_RESTAURANT_GST_RATES.beverage.cgst),
+        sgst: readRate(values.beverage?.sgst, DEFAULT_RESTAURANT_GST_RATES.beverage.sgst),
+      },
+    };
+  } catch {
+    return DEFAULT_RESTAURANT_GST_RATES;
+  }
 };
 
 interface RestaurantPOSProps {
@@ -364,7 +399,8 @@ const getCategoryIcon = (iconName: string) => {
 
 export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: RestaurantPOSProps) => {
   const [tables, setTables] = useState<RestaurantTable[]>(generateDemoTables);
-  const [orders, setOrders] = useState<RestaurantOrder[]>(() => generateDemoOrders(demoMenuItems));
+  const [gstRates, setGstRates] = useState<RestaurantGstRates>(loadRestaurantGstRates);
+  const [orders, setOrders] = useState<RestaurantOrder[]>(() => generateDemoOrders(demoMenuItems, gstRates));
   const [reservations, setReservations] = useState<TableReservation[]>(generateDemoReservations);
   const [menuItems] = useState<MenuItem[]>(demoMenuItems);
   const [categories] = useState<MenuCategory[]>(demoCategories);
@@ -385,6 +421,8 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
   });
   
   const [paymentModal, setPaymentModal] = useState<{ open: boolean; order: RestaurantOrder | null }>({ open: false, order: null });
+  const [gstSettingsOpen, setGstSettingsOpen] = useState(false);
+  const [gstRateDraft, setGstRateDraft] = useState<RestaurantGstRates>(gstRates);
   const [guestLinkModal, setGuestLinkModal] = useState<{ open: boolean; table: RestaurantTable | null }>({ open: false, table: null });
   const [selectedBookingId, setSelectedBookingId] = useState<string>("");
   const [printBillModal, setPrintBillModal] = useState<{ open: boolean; order: RestaurantOrder | null }>({ open: false, order: null });
@@ -411,10 +449,42 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
   });
 
   // Calculate current order totals
-  const calculateTotals = (items: OrderItem[]) => {
-    const subtotal = items.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
-    const tax = Math.round(subtotal * 0.18); // 18% GST
-    return { subtotal, tax, total: subtotal + tax };
+  const calculateTotals = (items: OrderItem[]) =>
+    calculateRestaurantTotals(snapshotRestaurantTax(items, gstRates), gstRates);
+
+  const updateGstRateDraft = (
+    category: "food" | "beverage",
+    component: "cgst" | "sgst",
+    rawValue: string,
+  ) => {
+    const value = rawValue === "" ? 0 : Number(rawValue);
+    if (!Number.isFinite(value)) return;
+    setGstRateDraft((previous) => ({
+      ...previous,
+      [category]: { ...previous[category], [component]: value },
+    }));
+  };
+
+  const saveGstRates = () => {
+    const allRates = [
+      gstRateDraft.food.cgst,
+      gstRateDraft.food.sgst,
+      gstRateDraft.beverage.cgst,
+      gstRateDraft.beverage.sgst,
+    ];
+    if (allRates.some((rate) => !Number.isFinite(rate) || rate < 0 || rate > 100)) {
+      toast.error("GST rates must be between 0 and 100 percent");
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(GST_RATES_STORAGE_KEY, JSON.stringify(gstRateDraft));
+      setGstRates(gstRateDraft);
+      setGstSettingsOpen(false);
+      toast.success("GST rates saved for future orders");
+    } catch {
+      toast.error("GST rates could not be saved on this device");
+    }
   };
 
   // Table Actions
@@ -491,7 +561,8 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
     const newKot = kotCounter;
     setKotCounter(prev => prev + 1);
 
-    const totals = calculateTotals(currentOrder);
+    const itemsWithTax = snapshotRestaurantTax(currentOrder, gstRates);
+    const totals = calculateRestaurantTotals(itemsWithTax, gstRates);
     
     const existingOrder = orders.find(o => o.id === selectedTable.currentOrderId);
     
@@ -501,7 +572,7 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
         o.id === existingOrder.id
           ? { 
               ...o, 
-              items: currentOrder,
+              items: itemsWithTax,
               kotNumbers: [...o.kotNumbers, newKot],
               ...totals,
             }
@@ -513,7 +584,7 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
       const newOrder: RestaurantOrder = {
         id: `order-${Date.now()}`,
         tableNumber: selectedTable.number,
-        items: currentOrder,
+        items: itemsWithTax,
         status: "active",
         createdAt: new Date(),
         guestInfo: booking ? {
@@ -767,6 +838,9 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
   );
 
   const currentTotals = calculateTotals(currentOrder);
+  const paymentTotals = paymentModal.order
+    ? calculateRestaurantTotals(paymentModal.order.items, gstRates)
+    : null;
 
   return (
     <div className="space-y-6">

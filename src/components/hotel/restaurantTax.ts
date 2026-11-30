@@ -1,9 +1,19 @@
 export type RestaurantTaxCategory = "food" | "beverage" | "exempt";
 
-export interface RestaurantGstRates {
-  food: number;
-  beverage: number;
+export interface RestaurantTaxRateSplit {
+  cgst: number;
+  sgst: number;
 }
+
+export interface RestaurantGstRates {
+  food: RestaurantTaxRateSplit;
+  beverage: RestaurantTaxRateSplit;
+}
+
+export const DEFAULT_RESTAURANT_GST_RATES: RestaurantGstRates = {
+  food: { cgst: 2.5, sgst: 2.5 },
+  beverage: { cgst: 2.5, sgst: 2.5 },
+};
 
 export interface RestaurantTaxableItem {
   menuItem: {
@@ -12,12 +22,15 @@ export interface RestaurantTaxableItem {
   };
   quantity: number;
   taxCategory?: RestaurantTaxCategory;
-  gstRate?: number;
+  cgstRate?: number;
+  sgstRate?: number;
 }
 
 export interface RestaurantGstBreakdown {
   category: RestaurantTaxCategory;
   rate: number;
+  cgstRate: number;
+  sgstRate: number;
   taxableAmount: number;
   taxAmount: number;
   cgst: number;
@@ -41,43 +54,52 @@ export const getRestaurantTaxCategory = (categoryId: string): RestaurantTaxCateg
 
 export const snapshotRestaurantTax = <T extends RestaurantTaxableItem>(
   items: T[],
-  rates: RestaurantGstRates,
-): Array<T & { taxCategory: RestaurantTaxCategory; gstRate: number }> =>
+  rates: RestaurantGstRates = DEFAULT_RESTAURANT_GST_RATES,
+): Array<T & { taxCategory: RestaurantTaxCategory; cgstRate: number; sgstRate: number }> =>
   items.map((item) => {
     const taxCategory = item.taxCategory ?? getRestaurantTaxCategory(item.menuItem.categoryId);
-    const gstRate = item.gstRate ?? (taxCategory === "food" ? rates.food : taxCategory === "beverage" ? rates.beverage : 0);
-    return { ...item, taxCategory, gstRate };
+    const categoryRates = taxCategory === "exempt" ? { cgst: 0, sgst: 0 } : rates[taxCategory];
+
+    return {
+      ...item,
+      taxCategory,
+      cgstRate: item.cgstRate ?? categoryRates.cgst,
+      sgstRate: item.sgstRate ?? categoryRates.sgst,
+    };
   });
 
-export const calculateRestaurantTotals = (items: RestaurantTaxableItem[]): RestaurantTotals => {
+export const calculateRestaurantTotals = (
+  items: RestaurantTaxableItem[],
+  rates: RestaurantGstRates = DEFAULT_RESTAURANT_GST_RATES,
+): RestaurantTotals => {
   const subtotal = roundMoney(items.reduce((sum, item) => sum + item.menuItem.price * item.quantity, 0));
-  const grouped = new Map<string, RestaurantGstBreakdown>();
+  const grouped = new Map<string, Omit<RestaurantGstBreakdown, "rate" | "taxAmount" | "cgst" | "sgst">>();
 
-  for (const item of items) {
-    const category = item.taxCategory ?? getRestaurantTaxCategory(item.menuItem.categoryId);
-    const rate = item.gstRate ?? 0;
-    if (category === "exempt" || rate <= 0) continue;
+  for (const item of snapshotRestaurantTax(items, rates)) {
+    if (item.taxCategory === "exempt" || (item.cgstRate <= 0 && item.sgstRate <= 0)) continue;
 
-    const taxableAmount = roundMoney(item.menuItem.price * item.quantity);
-    const taxAmount = roundMoney((taxableAmount * rate) / 100);
-    const key = `${category}:${rate}`;
+    const key = `${item.taxCategory}:${item.cgstRate}:${item.sgstRate}`;
     const current = grouped.get(key) ?? {
-      category,
-      rate,
+      category: item.taxCategory,
+      cgstRate: item.cgstRate,
+      sgstRate: item.sgstRate,
       taxableAmount: 0,
-      taxAmount: 0,
-      cgst: 0,
-      sgst: 0,
     };
-
-    current.taxableAmount = roundMoney(current.taxableAmount + taxableAmount);
-    current.taxAmount = roundMoney(current.taxAmount + taxAmount);
-    current.cgst = roundMoney(current.taxAmount / 2);
-    current.sgst = roundMoney(current.taxAmount - current.cgst);
+    current.taxableAmount = roundMoney(current.taxableAmount + item.menuItem.price * item.quantity);
     grouped.set(key, current);
   }
 
-  const breakdown = [...grouped.values()];
+  const breakdown: RestaurantGstBreakdown[] = [...grouped.values()].map((item) => {
+    const cgst = roundMoney((item.taxableAmount * item.cgstRate) / 100);
+    const sgst = roundMoney((item.taxableAmount * item.sgstRate) / 100);
+    return {
+      ...item,
+      rate: roundMoney(item.cgstRate + item.sgstRate),
+      cgst,
+      sgst,
+      taxAmount: roundMoney(cgst + sgst),
+    };
+  });
   const tax = roundMoney(breakdown.reduce((sum, item) => sum + item.taxAmount, 0));
 
   return { subtotal, tax, total: roundMoney(subtotal + tax), breakdown };
