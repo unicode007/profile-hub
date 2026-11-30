@@ -91,7 +91,8 @@ export interface MenuItem {
   allergens?: string[];
 }
 
-export interface OrderItem extends RestaurantTaxableItem {
+export interface OrderItem extends Omit<RestaurantTaxableItem, "menuItem"> {
+  menuItem: MenuItem;
   notes?: string;
   status: "pending" | "preparing" | "ready" | "served";
   kotTime?: Date;
