@@ -352,6 +352,8 @@ const generateDemoOrders = (menuItems: MenuItem[], rates: RestaurantGstRates): R
 };
 
 const GST_RATES_STORAGE_KEY = "restaurant-pos-gst-rates";
+const formatRestaurantCurrency = (amount: number) =>
+  `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const loadRestaurantGstRates = (): RestaurantGstRates => {
   try {
@@ -867,6 +869,22 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
             <Calendar className="h-3 w-3" />
             Today's Res: {todaysReservations.length}
           </Badge>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="GST settings"
+                onClick={() => {
+                  setGstRateDraft(gstRates);
+                  setGstSettingsOpen(true);
+                }}
+              >
+                <Settings2 className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>GST settings</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
@@ -1294,16 +1312,33 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Subtotal</span>
-                          <span>₹{currentTotals.subtotal.toLocaleString()}</span>
+                          <span>{formatRestaurantCurrency(currentTotals.subtotal)}</span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">GST (18%)</span>
-                          <span>₹{currentTotals.tax.toLocaleString()}</span>
-                        </div>
+                        {currentTotals.breakdown.length > 0 ? currentTotals.breakdown.map((line) => (
+                          <div key={`${line.category}-${line.cgstRate}-${line.sgstRate}`} className="space-y-1">
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">
+                                {line.category === "beverage" ? "Beverage" : "Food"} CGST ({line.cgstRate}%)
+                              </span>
+                              <span>{formatRestaurantCurrency(line.cgst)}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">
+                                {line.category === "beverage" ? "Beverage" : "Food"} SGST ({line.sgstRate}%)
+                              </span>
+                              <span>{formatRestaurantCurrency(line.sgst)}</span>
+                            </div>
+                          </div>
+                        )) : (
+                          <div className="flex justify-between text-muted-foreground">
+                            <span>No GST applicable</span>
+                            <span>{formatRestaurantCurrency(0)}</span>
+                          </div>
+                        )}
                         <Separator />
                         <div className="flex justify-between font-bold text-lg">
                           <span>Total</span>
-                          <span className="text-primary">₹{currentTotals.total.toLocaleString()}</span>
+                          <span className="text-primary">{formatRestaurantCurrency(currentTotals.total)}</span>
                         </div>
                       </div>
 
@@ -1824,6 +1859,43 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
         </TabsContent>
       </Tabs>
 
+      {/* GST Settings */}
+      <Dialog open={gstSettingsOpen} onOpenChange={setGstSettingsOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Restaurant GST rates</DialogTitle>
+            <DialogDescription>Set separate CGST and SGST rates for food and beverages.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-5">
+            {(["food", "beverage"] as const).map((category) => (
+              <section key={category} className="space-y-3">
+                <h3 className="font-medium capitalize">{category}</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["cgst", "sgst"] as const).map((component) => (
+                    <div key={`${category}-${component}`} className="space-y-2">
+                      <Label htmlFor={`gst-${category}-${component}`}>{component.toUpperCase()} (%)</Label>
+                      <Input
+                        id={`gst-${category}-${component}`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={gstRateDraft[category][component]}
+                        onChange={(event) => updateGstRateDraft(category, component, event.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGstSettingsOpen(false)}>Cancel</Button>
+            <Button onClick={saveGstRates}>Save rates</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Payment Modal */}
       <Dialog open={paymentModal.open} onOpenChange={(open) => setPaymentModal({ open, order: open ? paymentModal.order : null })}>
         <DialogContent className="max-w-md">
@@ -1846,16 +1918,31 @@ export const RestaurantPOS = ({ bookings, onAddChargeToFolio, onOrdersUpdate }: 
                 <Separator className="my-2" />
                 <div className="flex justify-between mb-1">
                   <span>Subtotal</span>
-                  <span>₹{paymentModal.order.subtotal.toLocaleString()}</span>
+                  <span>{formatRestaurantCurrency(paymentTotals?.subtotal ?? paymentModal.order.subtotal)}</span>
                 </div>
-                <div className="flex justify-between mb-1">
-                  <span>GST (18%)</span>
-                  <span>₹{paymentModal.order.tax.toLocaleString()}</span>
-                </div>
+                {paymentTotals && paymentTotals.breakdown.length > 0 ? paymentTotals.breakdown.map((line) => (
+                  <div key={`${line.category}-${line.cgstRate}-${line.sgstRate}`} className="space-y-1">
+                    <div className="flex justify-between text-sm">
+                      <span>{line.category === "beverage" ? "Beverage" : "Food"} CGST ({line.cgstRate}%)</span>
+                      <span>{formatRestaurantCurrency(line.cgst)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span>{line.category === "beverage" ? "Beverage" : "Food"} SGST ({line.sgstRate}%)</span>
+                      <span>{formatRestaurantCurrency(line.sgst)}</span>
+                    </div>
+                  </div>
+                )) : (
+                  <div className="flex justify-between text-sm text-muted-foreground">
+                    <span>No GST applicable</span>
+                    <span>{formatRestaurantCurrency(0)}</span>
+                  </div>
+                )}
                 <Separator className="my-2" />
                 <div className="flex justify-between text-lg font-bold">
                   <span>Total</span>
-                  <span className="text-primary">₹{paymentModal.order.total.toLocaleString()}</span>
+                  <span className="text-primary">
+                    {formatRestaurantCurrency(paymentTotals?.total ?? paymentModal.order.total)}
+                  </span>
                 </div>
               </div>
 

@@ -1,7 +1,8 @@
-import { RestaurantOrder, MenuItem } from "./RestaurantPOS";
+import { RestaurantOrder } from "./RestaurantPOS";
 import { format } from "date-fns";
 import { Separator } from "@/components/ui/separator";
 import { UtensilsCrossed } from "lucide-react";
+import { calculateRestaurantTotals } from "./restaurantTax";
 
 interface RestaurantBillPrintProps {
   order: RestaurantOrder;
@@ -15,6 +16,7 @@ export const RestaurantBillPrint = ({
   hotelAddress = "123 Main Street, City Center, State - 500001"
 }: RestaurantBillPrintProps) => {
   const formatCurrency = (amount: number) => `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+  const totals = calculateRestaurantTotals(order.items);
   
   return (
     <div className="font-mono text-sm bg-white text-black p-6 max-w-md mx-auto print:p-0 print:max-w-none">
@@ -107,14 +109,23 @@ export const RestaurantBillPrint = ({
           <span>Sub Total</span>
           <span>{formatCurrency(order.subtotal)}</span>
         </div>
-        <div className="flex justify-between text-xs text-gray-600">
-          <span>CGST @ 9%</span>
-          <span>{formatCurrency(order.tax / 2)}</span>
-        </div>
-        <div className="flex justify-between text-xs text-gray-600">
-          <span>SGST @ 9%</span>
-          <span>{formatCurrency(order.tax / 2)}</span>
-        </div>
+        {totals.breakdown.length > 0 ? totals.breakdown.map((line) => (
+          <div key={`${line.category}-${line.cgstRate}-${line.sgstRate}`} className="space-y-1 text-xs text-gray-600">
+            <div className="flex justify-between">
+              <span>{line.category === "beverage" ? "Beverage" : "Food"} CGST @ {line.cgstRate}%</span>
+              <span>{formatCurrency(line.cgst)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>{line.category === "beverage" ? "Beverage" : "Food"} SGST @ {line.sgstRate}%</span>
+              <span>{formatCurrency(line.sgst)}</span>
+            </div>
+          </div>
+        )) : (
+          <div className="flex justify-between text-xs text-gray-600">
+            <span>No GST applicable</span>
+            <span>{formatCurrency(0)}</span>
+          </div>
+        )}
         <Separator className="my-2" />
         <div className="flex justify-between text-lg font-bold">
           <span>GRAND TOTAL</span>
