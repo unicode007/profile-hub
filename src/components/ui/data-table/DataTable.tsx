@@ -108,19 +108,19 @@ function TruncatedCell({ value, maxLength = 40, copyable, enableGlobalCopy }: { 
 }
 
 // Drag handle for column reorder
-function DragHandle({ onDragStart, onDragOver, onDrop, columnId }: { 
+function DragHandle({ onDragStart, onDragEnd, columnId }: {
   onDragStart: (e: React.DragEvent, id: string) => void;
-  onDragOver: (e: React.DragEvent) => void;
-  onDrop: (e: React.DragEvent, id: string) => void;
+  onDragEnd: () => void;
   columnId: string;
 }) {
   return (
     <span
       draggable
       onDragStart={(e) => onDragStart(e, columnId)}
-      onDragOver={onDragOver}
-      onDrop={(e) => onDrop(e, columnId)}
-      className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity mr-1"
+      onDragEnd={onDragEnd}
+      aria-label={`Drag to reorder ${columnId}`}
+      title="Drag to reorder column"
+      className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity mr-1 touch-none"
     >
       <GripVertical className="h-3 w-3" />
     </span>
@@ -210,34 +210,6 @@ export function DataTable<TData extends Record<string, any>>({
       setColumnFilters((prev) => prev.filter((f) => !columnIds.includes(f.id)));
     }
   }, [globalFilters]);
-
-  // Drag and drop handlers
-  const handleDragStart = useCallback((e: React.DragEvent, columnId: string) => {
-    setDraggedColumn(columnId);
-    e.dataTransfer.effectAllowed = "move";
-  }, []);
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-  }, []);
-
-  const handleDrop = useCallback((e: React.DragEvent, targetId: string) => {
-    e.preventDefault();
-    if (!draggedColumn || draggedColumn === targetId) return;
-    
-    setColumnOrder((old) => {
-      const currentOrder = old.length > 0 ? old : finalColumns.map(c => c.id!).filter(Boolean);
-      const fromIndex = currentOrder.indexOf(draggedColumn);
-      const toIndex = currentOrder.indexOf(targetId);
-      if (fromIndex === -1 || toIndex === -1) return old;
-      const newOrder = [...currentOrder];
-      newOrder.splice(fromIndex, 1);
-      newOrder.splice(toIndex, 0, draggedColumn);
-      return newOrder;
-    });
-    setDraggedColumn(null);
-  }, [draggedColumn]);
 
   // Build columns with select and actions
   const finalColumns = useMemo(() => {
@@ -395,6 +367,41 @@ export function DataTable<TData extends Record<string, any>>({
     },
   });
 
+  // Use resolved TanStack column IDs; accessor columns don't have IDs on their definitions.
+  const handleDragStart = useCallback((e: React.DragEvent, columnId: string) => {
+    setDraggedColumn(columnId);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", columnId);
+  }, []);
+
+  const handleDragEnd = useCallback(() => setDraggedColumn(null), []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    const sourceId = e.dataTransfer.getData("text/plain") || draggedColumn;
+    if (!sourceId || sourceId === targetId) {
+      setDraggedColumn(null);
+      return;
+    }
+
+    setColumnOrder((old) => {
+      const currentOrder = old.length > 0 ? old : table.getAllLeafColumns().map((column) => column.id);
+      const fromIndex = currentOrder.indexOf(sourceId);
+      const toIndex = currentOrder.indexOf(targetId);
+      if (fromIndex === -1 || toIndex === -1) return old;
+      const newOrder = [...currentOrder];
+      newOrder.splice(fromIndex, 1);
+      newOrder.splice(toIndex, 0, sourceId);
+      return newOrder;
+    });
+    setDraggedColumn(null);
+  }, [draggedColumn, table]);
+
   const densityPadding = density === "compact" ? "px-2 py-1" : density === "comfortable" ? "px-4 py-3" : "px-3 py-2";
 
   const SortIcon = ({ header }: { header: Header<TData, unknown> }) => {
@@ -535,6 +542,8 @@ export function DataTable<TData extends Record<string, any>>({
                           ...stickyStyles,
                         }}
                         onClick={header.column.getToggleSortingHandler()}
+                        onDragOver={enableColumnDragDrop && header.id !== "select" && header.id !== "actions" ? handleDragOver : undefined}
+                        onDrop={enableColumnDragDrop && header.id !== "select" && header.id !== "actions" ? (e) => handleDrop(e, header.id) : undefined}
                         colSpan={header.colSpan}
                       >
                         <div className={cn(
@@ -546,8 +555,7 @@ export function DataTable<TData extends Record<string, any>>({
                             <DragHandle
                               columnId={header.id}
                               onDragStart={handleDragStart}
-                              onDragOver={handleDragOver}
-                              onDrop={handleDrop}
+                              onDragEnd={handleDragEnd}
                             />
                           )}
                           {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
