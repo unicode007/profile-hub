@@ -55,7 +55,6 @@ import { cn } from "@/lib/utils";
 import { DataTableConfig, DataTableAction, DataTableColumnMeta } from "./types";
 import { DataTableToolbar } from "./DataTableToolbar";
 import { DataTablePagination } from "./DataTablePagination";
-import { GlobalFilterPanel } from "./GlobalFilterPanel";
 import { toast } from "sonner";
 
 // Cell with truncation and tooltip
@@ -462,26 +461,18 @@ export function DataTable<TData extends Record<string, any>>({
         config={{
           columns: userColumns, data, enableGlobalFilter, enableFiltering, enableColumnVisibility,
           enableExport, enableRefresh, enableDensityToggle, enableFullscreen, bulkActions,
-          onRefresh, title, serverSide,
+          onRefresh, title, serverSide, globalFilters, globalFilterPlaceholder,
         }}
         globalFilter={globalFilter}
         setGlobalFilter={setGlobalFilter}
+        filterValues={globalFilterValues}
+        onFilterChange={handleGlobalFilterChange}
+        onResetGlobalFilters={handleResetGlobalFilters}
         isFullscreen={isFullscreen}
         setIsFullscreen={setIsFullscreen}
         density={density}
         setDensity={setDensity}
       />
-
-      {/* Global Filter Panel */}
-      {globalFilters && globalFilters.length > 0 && (
-        <GlobalFilterPanel
-          table={table}
-          filters={globalFilters}
-          filterValues={globalFilterValues}
-          onFilterChange={handleGlobalFilterChange}
-          onReset={handleResetGlobalFilters}
-        />
-      )}
 
       {/* Top pagination */}
       {enablePagination && (pagination?.position === "top" || pagination?.position === "both") && (

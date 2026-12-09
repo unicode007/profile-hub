@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import { Table } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,11 +17,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import {
   CalendarIcon,
   ChevronDown,
   ChevronRight,
@@ -35,7 +29,6 @@ import { cn } from "@/lib/utils";
 import { DataTableGlobalFilterConfig, DataTableFilterOption } from "./types";
 
 interface Props<TData> {
-  table: Table<TData>;
   filters: DataTableGlobalFilterConfig[];
   filterValues: Record<string, any>;
   onFilterChange: (id: string, value: any) => void;
@@ -43,40 +36,32 @@ interface Props<TData> {
 }
 
 export function GlobalFilterPanel<TData>({
-  table,
   filters,
   filterValues,
   onFilterChange,
   onReset,
 }: Props<TData>) {
-  const [isOpen, setIsOpen] = useState(true);
-  const activeCount = Object.values(filterValues).filter(
-    (v) => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)
-  ).length;
+  const activeCount = Object.values(filterValues).filter((value) => {
+    if (Array.isArray(value)) return value.some((entry) => entry !== undefined && entry !== "");
+    if (value && typeof value === "object") return Object.values(value).some((entry) => entry !== undefined && entry !== "");
+    return value !== undefined && value !== "";
+  }).length;
 
   return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-      <div className="flex items-center gap-2 mb-1">
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2">
-            <Filter className="h-3.5 w-3.5" />
-            Advanced Filters
-            {activeCount > 0 && (
-              <Badge variant="secondary" className="h-4 min-w-4 p-0 flex items-center justify-center text-[10px] rounded-full ml-1">
-                {activeCount}
-              </Badge>
-            )}
-            {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          </Button>
-        </CollapsibleTrigger>
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold">Advanced filters</p>
+          <p className="text-xs text-muted-foreground">Narrow results with the fields below.</p>
+        </div>
         {activeCount > 0 && (
-          <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={onReset}>
-            <RotateCcw className="h-3 w-3" /> Reset
+          <Button variant="ghost" size="sm" className="h-7 shrink-0 text-xs gap-1" onClick={onReset}>
+            <RotateCcw className="h-3 w-3" /> Clear all
           </Button>
         )}
       </div>
-      <CollapsibleContent>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 p-3 bg-muted/30 rounded-lg border">
+      {filters.length > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {filters.map((filter) => (
             <GlobalFilterField
               key={filter.id}
@@ -86,8 +71,10 @@ export function GlobalFilterPanel<TData>({
             />
           ))}
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      ) : (
+        <p className="text-xs text-muted-foreground">No advanced filters are configured.</p>
+      )}
+    </div>
   );
 }
 

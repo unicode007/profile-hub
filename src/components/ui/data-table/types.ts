@@ -107,6 +107,7 @@ export interface DataTableConfig<TData> {
   bulkActions?: DataTableBulkAction<TData>[];
   serverSide?: DataTableServerSideConfig;
   globalFilters?: DataTableGlobalFilterConfig[]; // advanced global filter panel
+  globalFilterPlaceholder?: string;
   // Callbacks
   onRefresh?: () => void;
   onRowClick?: (row: TData) => void;

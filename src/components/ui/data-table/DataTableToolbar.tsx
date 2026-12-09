@@ -52,12 +52,16 @@ import { DataTableBulkAction, DataTableConfig, DataTableColumnMeta, DataTableFil
 import { useState, useEffect, useCallback, useRef } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { GlobalFilterPanel } from "./GlobalFilterPanel";
 
 interface Props<TData> {
   table: Table<TData>;
   config: DataTableConfig<TData>;
   globalFilter: string;
   setGlobalFilter: (v: string) => void;
+  filterValues: Record<string, any>;
+  onFilterChange: (id: string, value: any) => void;
+  onResetGlobalFilters: () => void;
   isFullscreen: boolean;
   setIsFullscreen: (v: boolean) => void;
   density: "compact" | "normal" | "comfortable";
@@ -69,6 +73,9 @@ export function DataTableToolbar<TData>({
   config,
   globalFilter,
   setGlobalFilter,
+  filterValues,
+  onFilterChange,
+  onResetGlobalFilters,
   isFullscreen,
   setIsFullscreen,
   density,
@@ -76,7 +83,7 @@ export function DataTableToolbar<TData>({
 }: Props<TData>) {
   const selectedRows = table.getFilteredSelectedRowModel().rows.map((r) => r.original);
   const hasSelection = selectedRows.length > 0;
-  const [showFilters, setShowFilters] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState(globalFilter);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
@@ -97,6 +104,27 @@ export function DataTableToolbar<TData>({
   }, [setGlobalFilter, config.serverSide, debounceMs]);
 
   const activeFilterCount = table.getState().columnFilters.length;
+  const categoryFilter = config.globalFilters?.find(
+    (filter) => filter.id.toLowerCase() === "category" || filter.columnId?.toLowerCase() === "category"
+  );
+  const categoryOptions = categoryFilter?.options?.flatMap((option) =>
+    option.children?.length ? getLeafOptions(option.children) : [option]
+  ) ?? [];
+  const categoryValue = categoryFilter ? filterValues[categoryFilter.id] : undefined;
+  const selectedCategory = Array.isArray(categoryValue)
+    ? categoryValue.length === 1 ? categoryValue[0] : ""
+    : categoryValue ?? "";
+
+  const handleCategoryChange = (value: string) => {
+    if (!categoryFilter) return;
+    if (value === "__all_categories__") {
+      onFilterChange(categoryFilter.id, undefined);
+    } else if (categoryFilter.type === "treeSelect" || categoryFilter.type === "checkbox") {
+      onFilterChange(categoryFilter.id, [value]);
+    } else {
+      onFilterChange(categoryFilter.id, value);
+    }
+  };
 
   const handleExportCSV = () => {
     const visibleColumns = table.getVisibleFlatColumns().filter((c) => c.id !== "select" && c.id !== "actions");
@@ -129,23 +157,38 @@ export function DataTableToolbar<TData>({
   return (
     <div className="space-y-2">
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
-        {/* Search */}
-        {config.enableGlobalFilter !== false && (
-          <div className="relative w-full sm:w-64">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              placeholder="Search all columns..."
-              value={localSearch}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              className="pl-8 h-8 text-xs"
-            />
-            {localSearch && (
-              <Button variant="ghost" size="icon" className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6" onClick={() => handleSearchChange("")}>
-                <X className="h-3 w-3" />
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
+          {/* One global search applies across all searchable columns. */}
+          {config.enableGlobalFilter !== false && (
+            <div className="relative w-full sm:max-w-md sm:flex-1">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder={config.globalFilterPlaceholder || "Search all columns..."}
+                value={localSearch}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                className="pl-8 h-8 text-xs"
+              />
+              {localSearch && (
+                <Button variant="ghost" size="icon" aria-label="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6" onClick={() => handleSearchChange("")}>
+                  <X className="h-3 w-3" />
+                </Button>
+              )}
+            </div>
+          )}
+          {categoryFilter && categoryOptions.length > 0 && (
+            <Select value={selectedCategory} onValueChange={handleCategoryChange}>
+              <SelectTrigger aria-label="Filter by category" className="h-8 w-full text-xs sm:w-44">
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all_categories__">All categories</SelectItem>
+                {categoryOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value} className="text-xs">{option.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
 
         {/* Bulk actions */}
         {hasSelection && config.bulkActions?.map((action) => (
@@ -154,15 +197,51 @@ export function DataTableToolbar<TData>({
 
         <div className="flex items-center gap-1 ml-auto flex-wrap">
           {config.enableFiltering !== false && (
-            <Button variant={showFilters ? "secondary" : "outline"} size="sm" className="h-8 text-xs gap-1" onClick={() => setShowFilters(!showFilters)}>
-              <Filter className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Filter</span>
-              {activeFilterCount > 0 && (
-                <Badge variant="secondary" className="h-4 w-4 p-0 flex items-center justify-center text-[10px] rounded-full ml-0.5">
-                  {activeFilterCount}
-                </Badge>
-              )}
-            </Button>
+            <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+              <PopoverTrigger asChild>
+                <Button variant={filtersOpen ? "secondary" : "outline"} size="sm" className="h-8 text-xs gap-1">
+                  <Filter className="h-3.5 w-3.5" />
+                  <span>Filter</span>
+                  {activeFilterCount > 0 && (
+                    <Badge variant="secondary" className="h-4 min-w-4 px-1 flex items-center justify-center text-[10px] rounded-full ml-0.5">
+                      {activeFilterCount}
+                    </Badge>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-[min(92vw,720px)] max-h-[80vh] overflow-y-auto p-4">
+                {config.globalFilters?.length ? (
+                  <GlobalFilterPanel
+                    filters={config.globalFilters}
+                    filterValues={filterValues}
+                    onFilterChange={onFilterChange}
+                    onReset={onResetGlobalFilters}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm font-semibold">Filters</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {table.getAllColumns().filter((column) => column.getCanFilter() && column.id !== "select" && column.id !== "actions").map((column) => {
+                        const meta = column.columnDef.meta as DataTableColumnMeta | undefined;
+                        return (
+                          <div key={column.id} className="min-w-0 space-y-1">
+                            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {typeof column.columnDef.header === "string" ? column.columnDef.header : column.id}
+                            </span>
+                            <ColumnFilter column={column} filterType={meta?.filterType || "text"} options={meta?.filterOptions} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {activeFilterCount > 0 && (
+                      <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { table.resetColumnFilters(); setFiltersOpen(false); }}>
+                        <X className="h-3 w-3 mr-1" /> Clear all
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
           )}
           {config.enableRefresh && config.onRefresh && (
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={config.onRefresh} title="Refresh">
@@ -230,25 +309,12 @@ export function DataTableToolbar<TData>({
         </div>
       </div>
 
-      {/* Advanced column filters */}
-      {showFilters && (
-        <div className="flex flex-wrap gap-2 p-2.5 bg-muted/30 rounded-lg border">
-          {table.getAllColumns().filter((c) => c.getCanFilter() && c.id !== "select" && c.id !== "actions").map((col) => {
-            const meta = col.columnDef.meta as DataTableColumnMeta | undefined;
-            const filterType = meta?.filterType || "text";
-            return (
-              <div key={col.id} className="flex-shrink-0">
-                <ColumnFilter column={col} filterType={filterType} options={meta?.filterOptions} />
-              </div>
-            );
-          })}
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { table.resetColumnFilters(); setShowFilters(false); }}>
-            <X className="h-3 w-3 mr-1" /> Clear All
-          </Button>
-        </div>
-      )}
     </div>
   );
+}
+
+function getLeafOptions(options: DataTableFilterOption[]): DataTableFilterOption[] {
+  return options.flatMap((option) => option.children?.length ? getLeafOptions(option.children) : [option]);
 }
 
 // Advanced column filter component
