@@ -148,6 +148,7 @@ export function DataTable<TData extends Record<string, any>>({
   bulkActions,
   serverSide,
   globalFilters,
+  globalFilterPlaceholder,
   onRefresh,
   onRowClick,
   onSelectionChange,
