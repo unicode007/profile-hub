@@ -1,7 +1,20 @@
-import { ColumnDef, Row } from "@tanstack/react-table";
+import { ColumnDef, Row, SortingState } from "@tanstack/react-table";
 import { ReactNode } from "react";
 
-export type DataTableFilterType = "text" | "select" | "date" | "number" | "checkbox" | "dateRange" | "treeSelect";
+export type DataTableFilterType = "text" | "select" | "date" | "number" | "checkbox" | "dateRange" | "treeSelect" | "custom";
+
+export interface DataTableQueryState {
+  pageIndex: number;
+  pageSize: number;
+  sorting: SortingState;
+  filters: { id: string; value: any }[];
+  globalFilter: string;
+}
+
+export interface DataTableFilterRenderProps {
+  value: any;
+  onChange: (value: any) => void;
+}
 
 export interface DataTableFilterOption {
   label: string;
@@ -18,6 +31,7 @@ export interface DataTableGlobalFilterConfig {
   placeholder?: string;
   defaultValue?: any;
   columnId?: string; // maps to a column filter
+  render?: (props: DataTableFilterRenderProps) => ReactNode;
 }
 
 export interface DataTableColumnMeta {
@@ -81,6 +95,8 @@ export interface DataTableServerSideConfig {
   debounceMs?: number; // debounce for search/filter (default 300)
 }
 
+export type DataTableProcessingMode = "client" | "server";
+
 export interface DataTableConfig<TData> {
   columns: ColumnDef<TData, any>[];
   data: TData[];
@@ -106,6 +122,14 @@ export interface DataTableConfig<TData> {
   actions?: DataTableAction<TData>[];
   bulkActions?: DataTableBulkAction<TData>[];
   serverSide?: DataTableServerSideConfig;
+  /** Client processing is the default. Server mode disables local filtering, sorting, and pagination. */
+  processingMode?: DataTableProcessingMode;
+  /** Opt into server processing for only selected operations when using a hybrid data flow. */
+  manualPagination?: boolean;
+  manualSorting?: boolean;
+  manualFiltering?: boolean;
+  /** Emits one complete query snapshot whenever search, filters, sorting, or pagination changes. */
+  onQueryChange?: (query: DataTableQueryState) => void;
   globalFilters?: DataTableGlobalFilterConfig[]; // advanced global filter panel
   globalFilterPlaceholder?: string;
   // Callbacks

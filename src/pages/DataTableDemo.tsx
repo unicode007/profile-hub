@@ -201,7 +201,7 @@ export default function DataTableDemo() {
 
       <DataTable<Product>
         title="Inventory Products"
-        description="Complete product inventory with advanced filtering, sorting, and bulk operations"
+        description="Reusable TanStack table with configurable columns, filters, sorting, search, pagination, and client/server processing"
         columns={columns}
         data={demoData}
         enableSorting
@@ -221,6 +221,7 @@ export default function DataTableDemo() {
         actions={actions}
         bulkActions={bulkActions}
         globalFilters={globalFilters}
+        globalFilterPlaceholder="Search SKU, product, price, stock, supplier, description..."
         pagination={{ position: "both", defaultPageSize: 10, pageSizes: [5, 10, 20, 50], showPageInfo: true }}
         striped
         stickyHeader

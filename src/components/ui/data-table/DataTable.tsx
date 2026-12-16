@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -15,6 +15,7 @@ import {
   ColumnDef,
   Header,
   ColumnOrderState,
+  PaginationState,
 } from "@tanstack/react-table";
 import {
   Table,
@@ -147,6 +148,11 @@ export function DataTable<TData extends Record<string, any>>({
   actions,
   bulkActions,
   serverSide,
+  processingMode,
+  manualPagination,
+  manualSorting,
+  manualFiltering,
+  onQueryChange,
   globalFilters,
   globalFilterPlaceholder,
   onRefresh,
@@ -171,8 +177,13 @@ export function DataTable<TData extends Record<string, any>>({
   isRowDisabled,
   getRowId,
 }: DataTableConfig<TData>) {
+  const isServerMode = processingMode ? processingMode === "server" : !!serverSide?.enabled;
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [tablePagination, setTablePagination] = useState<PaginationState>({
+    pageIndex: serverSide?.pageIndex || 0,
+    pageSize: serverSide?.pageSize || pagination?.defaultPageSize || 20,
+  });
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -319,17 +330,16 @@ export function DataTable<TData extends Record<string, any>>({
       columnVisibility,
       rowSelection,
       columnSizing,
+      pagination: tablePagination,
       ...(columnOrder.length > 0 ? { columnOrder } : {}),
     },
     onSortingChange: (updater) => {
       const newSorting = typeof updater === "function" ? updater(sorting) : updater;
       setSorting(newSorting);
-      serverSide?.onSortingChange?.(newSorting.map(s => ({ id: s.id, desc: s.desc })));
     },
     onColumnFiltersChange: (updater) => {
       const newFilters = typeof updater === "function" ? updater(columnFilters) : updater;
       setColumnFilters(newFilters);
-      serverSide?.onFilterChange?.(newFilters.map(f => ({ id: f.id, value: f.value })));
     },
     onGlobalFilterChange: setGlobalFilter,
     onColumnVisibilityChange: setColumnVisibility,
@@ -344,10 +354,11 @@ export function DataTable<TData extends Record<string, any>>({
     },
     onColumnSizingChange: setColumnSizing,
     onColumnOrderChange: setColumnOrder,
+    onPaginationChange: (updater) => setTablePagination((current) => typeof updater === "function" ? updater(current) : updater),
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: enableSorting && !serverSide?.enabled ? getSortedRowModel() : undefined,
-    getFilteredRowModel: (enableFiltering || enableGlobalFilter) && !serverSide?.enabled ? getFilteredRowModel() : undefined,
-    getPaginationRowModel: enablePagination && !serverSide?.enabled ? getPaginationRowModel() : undefined,
+    getSortedRowModel: enableSorting && !(manualSorting ?? isServerMode) ? getSortedRowModel() : undefined,
+    getFilteredRowModel: (enableFiltering || enableGlobalFilter) && !(manualFiltering ?? isServerMode) ? getFilteredRowModel() : undefined,
+    getPaginationRowModel: enablePagination && !(manualPagination ?? isServerMode) ? getPaginationRowModel() : undefined,
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
     enableColumnResizing,
@@ -355,17 +366,40 @@ export function DataTable<TData extends Record<string, any>>({
     enableRowSelection: enableRowSelection ? (row) => !(isRowDisabled?.(row.original)) : false,
     enableMultiRowSelection,
     getRowId: getRowId ? (row) => getRowId(row) : undefined,
-    manualPagination: serverSide?.enabled,
-    manualSorting: serverSide?.enabled,
-    manualFiltering: serverSide?.enabled,
-    pageCount: serverSide?.enabled ? Math.ceil(serverSide.totalRows / serverSide.pageSize) : undefined,
-    initialState: {
-      pagination: {
-        pageSize: serverSide?.pageSize || pagination?.defaultPageSize || 20,
-        pageIndex: serverSide?.pageIndex || 0,
-      },
-    },
+    manualPagination: manualPagination ?? isServerMode,
+    manualSorting: manualSorting ?? isServerMode,
+    manualFiltering: manualFiltering ?? isServerMode,
+    pageCount: (manualPagination ?? isServerMode) && serverSide
+      ? Math.ceil(serverSide.totalRows / Math.max(tablePagination.pageSize, 1))
+      : undefined,
   });
+
+  const queryFilters = useMemo(() => {
+    const filters = new Map(columnFilters.map((filter) => [filter.id, filter.value]));
+    globalFilters?.forEach((filter) => {
+      const value = globalFilterValues[filter.id];
+      const filterId = filter.columnId || filter.id;
+      const isEmpty = value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+      if (isEmpty) filters.delete(filterId);
+      else filters.set(filterId, value);
+    });
+    return Array.from(filters, ([id, value]) => ({ id, value }));
+  }, [columnFilters, globalFilterValues, globalFilters]);
+
+  useEffect(() => {
+    const query = {
+      pageIndex: tablePagination.pageIndex,
+      pageSize: tablePagination.pageSize,
+      sorting,
+      filters: queryFilters,
+      globalFilter,
+    };
+    onQueryChange?.(query);
+    serverSide?.onPaginationChange?.(query.pageIndex, query.pageSize);
+    serverSide?.onSortingChange?.(sorting.map(({ id, desc }) => ({ id, desc })));
+    serverSide?.onFilterChange?.(queryFilters);
+    serverSide?.onGlobalFilterChange?.(globalFilter);
+  }, [tablePagination, sorting, queryFilters, globalFilter, onQueryChange, serverSide]);
 
   // Use resolved TanStack column IDs; accessor columns don't have IDs on their definitions.
   const handleDragStart = useCallback((e: React.DragEvent, columnId: string) => {

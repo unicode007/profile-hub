@@ -99,11 +99,17 @@ export function DataTableToolbar<TData>({
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setGlobalFilter(value);
-      config.serverSide?.onGlobalFilterChange?.(value);
     }, config.serverSide?.enabled ? debounceMs : 0);
   }, [setGlobalFilter, config.serverSide, debounceMs]);
 
-  const activeFilterCount = table.getState().columnFilters.length;
+  const activeFilterCount = Math.max(
+    table.getState().columnFilters.length,
+    Object.values(filterValues).filter((value) => {
+      if (Array.isArray(value)) return value.length > 0;
+      if (value && typeof value === "object") return Object.values(value).some((entry) => entry !== undefined && entry !== "");
+      return value !== undefined && value !== "";
+    }).length,
+  );
   const categoryFilter = config.globalFilters?.find(
     (filter) => filter.id.toLowerCase() === "category" || filter.columnId?.toLowerCase() === "category"
   );

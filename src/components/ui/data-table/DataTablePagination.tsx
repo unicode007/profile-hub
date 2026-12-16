@@ -22,7 +22,6 @@ export function DataTablePagination<TData>({ table, config, serverSide }: Props<
     const page = Number(goToPage) - 1;
     if (page >= 0 && page < table.getPageCount()) {
       table.setPageIndex(page);
-      serverSide?.onPaginationChange?.(page, table.getState().pagination.pageSize);
     }
     setGoToPage("");
   };
@@ -30,32 +29,23 @@ export function DataTablePagination<TData>({ table, config, serverSide }: Props<
   const handlePageSizeChange = (size: string) => {
     const pageSize = Number(size);
     table.setPageSize(pageSize);
-    serverSide?.onPaginationChange?.(0, pageSize);
   };
 
   const handlePrevPage = () => {
     table.previousPage();
-    if (serverSide?.enabled) {
-      serverSide.onPaginationChange?.(table.getState().pagination.pageIndex - 1, table.getState().pagination.pageSize);
-    }
   };
 
   const handleNextPage = () => {
     table.nextPage();
-    if (serverSide?.enabled) {
-      serverSide.onPaginationChange?.(table.getState().pagination.pageIndex + 1, table.getState().pagination.pageSize);
-    }
   };
 
   const handleFirstPage = () => {
     table.setPageIndex(0);
-    serverSide?.onPaginationChange?.(0, table.getState().pagination.pageSize);
   };
 
   const handleLastPage = () => {
     const lastPage = table.getPageCount() - 1;
     table.setPageIndex(lastPage);
-    serverSide?.onPaginationChange?.(lastPage, table.getState().pagination.pageSize);
   };
 
   return (

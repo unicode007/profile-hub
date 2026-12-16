@@ -101,6 +101,14 @@ function GlobalFilterField({
         </div>
       );
 
+    case "custom":
+      return filter.render ? (
+        <div className="space-y-1">
+          <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">{filter.label}</label>
+          {filter.render({ value, onChange })}
+        </div>
+      ) : null;
+
     case "select":
       return (
         <div className="space-y-1">
